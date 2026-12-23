@@ -1,0 +1,11 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>AnalogFoundry | Device lab</title><link rel="stylesheet" href="src/style.css"></head>
+<body><header><div class="brand">◈ AnalogFoundry <small>Device lab / 0.2.0-dev</small></div><a href="index.html" style="color:var(--accent)">Channel workspace</a></header>
+<main><section class="panel"><h1>Radio connection</h1><p>Experimental read-only USB interface for WaveX 9.3 or AF-UV development firmware. Chrome or Edge on a computer is required.</p>
+<div class="panel" style="margin-top:20px"><h2>Before connecting</h2><p>Do not use this with the original Baofeng firmware. Do not flash a radio to use this tool. Close other programming apps, leave the radio on its home screen and keep it idle. This tool never writes memory or installs firmware.</p>
+<label class="check" style="margin-top:15px"><input type="checkbox" id="confirm"> My UV-32 already runs WaveX 9.3 or AF-UV development firmware.</label></div>
+<div class="actions"><button class="primary" id="connect" disabled>Connect &amp; read channels</button><button id="json" disabled>Save editable JSON</button><button id="raw" disabled>Save raw channel backup</button></div>
+<p id="state" role="status" style="margin-top:16px">Not connected</p><progress id="progress" max="1" value="0" style="width:100%;margin:12px 0" hidden></progress></section>
+<section class="panel"><h2>Channel preview</h2><p id="summary">Read a custom channel table to see its contents. Built-in firmware channels are not included.</p><div class="scroll"><table><thead><tr><th>Channel</th><th>Name</th><th>RX MHz</th><th>TX MHz</th><th>Zone</th><th>Mode</th></tr></thead><tbody id="rows"></tbody></table></div><pre id="warnings" style="white-space:pre-wrap"></pre></section>
+<footer>Development only · <a style="color:var(--accent)" href="docs/FIRMWARE.md">Hardware and firmware status</a></footer></main>
+<script type="module" src="src/device-lab.mjs"></script></body></html>

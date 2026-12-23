@@ -1,0 +1,3 @@
+[submodule "upstream/radiofoundry"]
+    path = upstream/radiofoundry
+    url = https://github.com/RadioFoundry/RadioFoundry.git
