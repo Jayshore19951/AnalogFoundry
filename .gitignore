@@ -1,0 +1,6 @@
+/build/
+firmware/uv32/src/*.o
+firmware/uv32/src/*.elf
+firmware/uv32/src/*.map
+firmware/uv32/src/*.bin
+.DS_Store

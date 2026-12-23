@@ -1,0 +1,23 @@
+name: Development checks
+on:
+  push:
+    branches: [main, analogfoundry-uv32-development]
+  pull_request:
+    branches: [main]
+permissions:
+  contents: read
+jobs:
+  cps:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - run: node --test tests/analog-link.test.mjs
+      - run: node --check src/app.js && node --check src/device-lab.mjs
+  firmware:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get update && sudo apt-get install -y clang-18 lld-18 llvm-18
+      - run: |
+          export PATH=/usr/lib/llvm-18/bin:$PATH
+          sh tools/build-uv32.sh
