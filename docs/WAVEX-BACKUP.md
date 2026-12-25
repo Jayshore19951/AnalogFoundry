@@ -42,4 +42,4 @@ From the repository root on Node.js 20 or later:
 node --test tests/*.test.js
 ```
 
-The test suite checks layout decoding, malformed inputs, sparse slots, tone flags, CSV round trips and mocked CPS integration. Direct browser/device validation is still required before a stable release. No serial or radio write operation is included.
+The test suite checks layout decoding, malformed inputs, sparse slots, tone flags, CSV round trips and mocked CPS integration. Direct browser/device validation is still required before a stable release. The offline importer does not use serial. The separate 0.4.0 [USB reader](WAVEX-USB.md) is read-only.

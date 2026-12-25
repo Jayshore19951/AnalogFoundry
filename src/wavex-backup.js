@@ -9,9 +9,26 @@
   const MODES = ['Auto', 'FM', 'NFM', 'AM', 'USB'];
   const POWERS = ["Radio's setting", 'Low', 'Mid', 'High'];
   const TONES = [67,69.3,71.9,74.4,77,79.7,82.5,85.4,88.5,91.5,94.8,97.4,100,103.5,107.2,110.9,114.8,118.8,123,127.3,131.8,136.5,141.3,146.2,151.4,156.7,159.8,162.2,165.5,167.9,171.3,173.8,177.3,179.9,183.5,186.2,189.9,192.8,196.6,199.5,203.5,206.5,210.7,218.1,225.7,229.1,233.6,241.8,250.3,254.1];
+  function countSlots(header) {
+    if (header.length < 16 || String.fromCharCode(...header.subarray(0,4)) !== 'CHXB')
+      throw Error('No stored WaveX channel table (CHXB). Stock firmware and firmware-only/default-list images are not supported.');
+    const count = new DataView(header.buffer, header.byteOffset, header.byteLength).getUint32(4,true);
+    if (count < 1 || count > 1000) throw Error('Invalid WaveX channel count.');
+    return count;
+  }
   function decode(input) {
     const bytes = input instanceof Uint8Array ? input : new Uint8Array(input);
     if (bytes.length !== SIZE) throw Error('Expected a complete 2 MiB WaveX memory backup (.bin).');
+    const count=countSlots(bytes.subarray(CHANNELS,CHANNELS+16));
+    return decodeTables(bytes.subarray(CHANNELS,CHANNELS+16+count*28),bytes.subarray(ZONE_TABLE,ZONE_TABLE+184));
+  }
+  // A live read contains only these two tables, never a fabricated full backup.
+  function decodeTables(channelBytes,zoneBytes) {
+    const count=countSlots(channelBytes);
+    if(channelBytes.length!==16+count*28 || zoneBytes.length!==184)throw Error('Incomplete WaveX tables.');
+    const zoneAt=channelBytes.length;
+    const bytes=new Uint8Array(zoneAt+184);
+    bytes.set(channelBytes);bytes.set(zoneBytes,zoneAt);
     const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
     const magic = (at, value) => [...value].every((c, i) => bytes[at+i] === c.charCodeAt(0));
     const nameAt = (at, size) => {
@@ -24,12 +41,9 @@
       }
       return result.join('').trimEnd();
     };
-    if (!magic(CHANNELS,'CHXB')) throw Error('No stored WaveX channel table (CHXB). Stock firmware and firmware-only/default-list images are not supported.');
-    const count = view.getUint32(CHANNELS+4,true);
-    if (count < 1 || count > 1000) throw Error('Invalid WaveX channel count.');
-    const hasZones = magic(ZONE_TABLE,'WXZN');
-    if (!hasZones && !bytes.subarray(ZONE_TABLE,ZONE_TABLE+184).every(v=>v===255)) throw Error('Unrecognized WaveX zone table.');
-    const zones = Array.from({length:15},(_,i)=>({id:i+1,name:hasZones?nameAt(ZONE_TABLE+4+12*i,12):''}));
+    const hasZones = magic(zoneAt,'WXZN');
+    if (!hasZones && !bytes.subarray(zoneAt,zoneAt+184).every(v=>v===255)) throw Error('Unrecognized WaveX zone table.');
+    const zones = Array.from({length:15},(_,i)=>({id:i+1,name:hasZones?nameAt(zoneAt+4+12*i,12):''}));
     const label = id => id ? `${id}: ${zones[id-1].name || 'Unnamed zone'}` : 'Unassigned';
     const channels = [], warnings = [];
     const tone = (index, slot) => {
@@ -37,7 +51,7 @@
       return index ? TONES[index-1] : null;
     };
     for (let i=0;i<count;i++) {
-      const at=CHANNELS+16+i*28, slot=i+1;
+      const at=16+i*28, slot=i+1;
       const freq=view.getUint32(at,true);
       if (freq===0 || freq===0xffffffff) continue;
       const shift=view.getInt32(at+4,true), packed=view.getUint16(at+10,true);
@@ -69,7 +83,7 @@
     if (!channels.length) throw Error('No populated WaveX channels found.');
     return {version:1,profile:'WaveX UV-32 backup',channels,zones,slotCount:count,warnings};
   }
-  const api={decode,SIZE};
+  const api={decode,decodeTables,countSlots,SIZE};
   if (typeof module==='object'&&module.exports) module.exports=api;
   else root.WaveXBackup=api;
 })(typeof globalThis==='object'?globalThis:this);
