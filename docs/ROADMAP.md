@@ -8,4 +8,6 @@
 6. Add write confirmation, backup, read-back verification and recovery documentation.
 7. Add a desktop wrapper if native serial access is required; validate macOS ARM64 and other platforms separately.
 
-0.3.0 adds offline parsing of WaveX full-memory backups and CSV export. See [WaveX backup import](WAVEX-BACKUP.md). There is no direct hardware adapter, write logic or firmware image in this branch. The experimental live identity probe is developed separately; live reading and writing are future work.
+0.3.0 adds offline parsing of WaveX full-memory backups and CSV export. See [WaveX backup import](WAVEX-BACKUP.md).
+
+0.4.0 adds an experimental direct USB adapter for stored channel and zone tables only. See [USB read instructions](WAVEX-USB.md). Automated simulator and mocked browser integration tests are available; real-device validation is still outstanding. No write, erase, restore, transmit or firmware commands are implemented. Any future write support requires a separate, validated milestone.

@@ -3,7 +3,7 @@ const {test}=require('node:test');
 const assert=require('node:assert/strict');
 const {readFileSync}=require('node:fs');
 const vm=require('node:vm');
-function workspace(){
+function workspace(serialApi, serialDriver){
   class Element{
     constructor(text='',value=''){this.textContent=text;this.value=value;this.children=[];this.dataset={};this.files=[];}
     replaceChildren(...children){this.children=children;}
@@ -18,7 +18,7 @@ function workspace(){
     confirm:msg=>{confirmations.push(msg);return approve;},
     Blob:class {constructor(parts){this.parts=parts;}},
     URL:{createObjectURL:blob=>{downloads.push(blob.parts.join(''));return 'blob:local';},revokeObjectURL(){}},setTimeout(){},
-    ArrayBuffer,Uint8Array,DataView
+    ArrayBuffer,Uint8Array,DataView,navigator:{serial:serialApi},WaveXSerial:serialDriver
   });
   for(const p of ['wavex-backup.js','channel-csv.js','app.js'])vm.runInContext(readFileSync('src/'+p,'utf8'),context);
   return {get,saved,downloads,confirmations,setApprove:v=>{approve=v;},async import(type,contents){
@@ -40,4 +40,26 @@ test('CPS binary import, zone filtering, local project JSON and CSV, and rejecte
   ui.setApprove(false);
   await ui.import('import',{text:async()=>'Location,Name,Frequency\n2,OTHER,145.000'});
   assert.equal(ui.get('count').textContent,'1 of 1 channels');assert.equal(JSON.parse(ui.saved.values().next().value).channels[0].name,'SYNTH');
+});
+
+test('CPS USB success, declined replacement, failure and unsupported browser',async()=>{
+  const disabled=workspace();assert.equal(disabled.get('readRadio').disabled,true);
+  let failed=false, name='LIVE', requests=0;
+  const port={};
+  const ui=workspace({async requestPort(){requests++;return port;}},{async readPort(p,progress){
+    assert.equal(p,port);progress('Reading...');
+    if(failed)throw Error('checksum mismatch');
+    return {version:1,profile:'WaveX UV-32 live read',firmwareVersion:'9.4',channels:[{location:1,name,rx:146.52,tx:146.52}],zones:[]};
+  }});
+  await ui.get('readRadio').onclick();
+  assert.match(ui.get('radioStatus').textContent,/Read 1 channels from WaveX 9.4/);
+  assert.equal(ui.get('readRadio').disabled,false);
+  const snapshot=ui.saved.values().next().value;
+  assert.match(snapshot,/LIVE/);
+  ui.setApprove(false);name='OTHER';await ui.get('readRadio').onclick();
+  assert.match(ui.get('radioStatus').textContent,/existing workspace retained/i);
+  assert.equal(ui.saved.values().next().value,snapshot);
+  failed=true;await ui.get('readRadio').onclick();
+  assert.match(ui.get('radioStatus').textContent,/checksum mismatch/);
+  assert.equal(ui.saved.values().next().value,snapshot);assert.equal(requests,3);
 });

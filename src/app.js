@@ -4,6 +4,7 @@ const defaults=()=>({name:'',zone:'Zone 1',rx:146.52,tx:146.52,rxOnly:false,mode
 const empty=()=>({version:1,profile:'UV-32-workspace',channels:[],zones:[]});
 let project=empty(), editing=-1, fileMode='';
 const status=s=>{$('status').textContent=s};
+const isWaveX=()=>['WaveX UV-32 backup','WaveX UV-32 live read'].includes(project.profile);
 function persist(){
   try{localStorage.setItem(key,JSON.stringify(project));status('Saved locally. Export JSON for a portable workspace backup.');}
   catch(e){status('Browser storage unavailable; save a JSON backup.');}
@@ -48,7 +49,7 @@ function render(){
     actions.forEach(([label,fn])=>{const b=document.createElement('button');b.textContent=label;b.onclick=fn;td.append(b);});tr.append(td);$('rows').append(tr);
   });
   $('count').textContent=`${n} of ${channels.length} channels`;
-  $('source').textContent=project.profile==='WaveX UV-32 backup'?'WaveX memory backup · offline copy':'Offline channel workspace';
+  $('source').textContent=project.profile==='WaveX UV-32 live read'?'WaveX live read '+(project.firmwareVersion||'')+' · offline copy':isWaveX()?'WaveX memory backup · offline copy':'Offline channel workspace';
   $('zoneSummary').textContent=zones.length?zones.length+' workspace zones':'No zones';
   $('importWarnings').textContent=Array.isArray(project.warnings)?project.warnings.join(' '):'';
 }
@@ -98,10 +99,33 @@ $('file').onchange=async()=>{
 };
 $('export').onclick=()=>{
   try{
-    if(project.profile==='WaveX UV-32 backup'&&!confirm('CSV retains channel numbers and channel fields, but not native zone membership or inherited RX/power settings. Save JSON for those details. Export CSV anyway?'))return;
+    if(isWaveX()&&!confirm('CSV retains channel numbers and channel fields, but not native zone membership or inherited RX/power settings. Save JSON for those details. Export CSV anyway?'))return;
     download('analogfoundry-chirp.csv',ChannelCSV.encode(project.channels),'text/csv;charset=utf-8');
     status('Exported CSV. Review it in CHIRP before use; this app cannot program a radio.');
   }catch(e){status('Export failed: '+e.message);}
 };
+const serialApi=typeof navigator!=='undefined'?navigator.serial:null;
+if(!serialApi||typeof serialApi.requestPort!=='function'){
+  $('readRadio').disabled=true;
+  $('radioStatus').textContent='USB reading is unavailable in this browser. Use desktop Chrome or Edge on localhost or HTTPS. Offline imports still work.';
+}else{
+  $('readRadio').onclick=async()=>{
+    $('readRadio').disabled=true;
+    const report=message=>{$('radioStatus').textContent=message;};
+    try{
+      report('Select your UV-32 USB programming cable…');
+      const port=await serialApi.requestPort();
+      const next=normalize(await WaveXSerial.readPort(port,report));
+      // The old workspace remains intact until every block and the exit response pass validation.
+      if(project.channels.length&&!confirm('Radio read succeeded. Replace the current offline workspace? Save JSON first to keep it.')){
+        report('Read complete; existing workspace retained.');return;
+      }
+      project=next;close();persist();render();
+      report('Read '+project.channels.length+' channels from WaveX '+project.firmwareVersion+'. Serial port closed. Save JSON to keep an offline copy.');
+    }catch(err){
+      report(err&&err.name==='NotFoundError'?'No cable selected. Existing workspace retained.':'Read failed: '+err.message+' Existing workspace retained.');
+    }finally{$('readRadio').disabled=false;}
+  };
+}
 try{const saved=JSON.parse(localStorage.getItem(key)||'null');if(saved)project=normalize(saved);}catch(e){status('Could not restore local workspace; open a saved JSON project.');}
 render();
