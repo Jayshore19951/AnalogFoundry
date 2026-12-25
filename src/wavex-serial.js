@@ -1,11 +1,13 @@
 /* Experimental read-only WaveX link, independently implemented from the wire
  * format in the upstream WaveX CHIRP driver:
  * https://github.com/uv32-wavex/wavex-uv32/blob/0463390506746fd77958dd9b52572046c4eb5f50/chirp/wavex_uv32.py
+ * H identity and external memory bounds also documented in the pinned firmware src/main.c.
  * Only H, V, bounded R, and Q are implemented. No erase/write/flash commands.
  */
 (function(root){
   'use strict';
   const backup=typeof module==='object'&&module.exports?require('./wavex-backup'):root.WaveXBackup;
+  const BACKUP_SIZE=0x200000;
   const CHAN=0x1f0000, ZONE=0x1f8000, MAX_CHANNEL_BYTES=16+1000*28;
   const ACK=6, NAK=21;
   const now=()=>performance.now();
@@ -20,14 +22,15 @@
     }
     return c;
   }
-  function allowedRead(address,count){
+  function allowedRead(address,count,mode){
     return Number.isInteger(address)&&Number.isInteger(count)&&count>=1&&count<=256&&
-      ((address>=CHAN&&address+count<=CHAN+MAX_CHANNEL_BYTES)||
+      ((mode==='backup'&&address>=0&&address+count<=BACKUP_SIZE)||
+       (address>=CHAN&&address+count<=CHAN+MAX_CHANNEL_BYTES)||
        (address>=ZONE&&address+count<=ZONE+184));
   }
-  function frame(command,address=0,count=0){
+  function frame(command,address=0,count=0,mode='channels'){
     if(!['H','V','R','Q'].includes(command))throw Error('Command prohibited by read-only adapter.');
-    if(command==='R'?!allowedRead(address,count):address!==0||count!==0)throw Error('Invalid or prohibited memory request.');
+    if(command==='R'?!allowedRead(address,count,mode):address!==0||count!==0)throw Error('Invalid or prohibited memory request.');
     const length=command==='R'?2:0;
     const out=new Uint8Array(10+length), v=new DataView(out.buffer);
     out.set([0x5a,0xa5,command.charCodeAt(0),address>>>16&255,address>>>8&255,address&255]);
@@ -45,15 +48,15 @@
     }
     throw new Timeout('No response from radio.');
   }
-  async function query(io,command,address=0,count=0,reply=0,timeout=1000){
-    await io.send(frame(command,address,count));
+  async function query(io,command,address=0,count=0,reply=0,timeout=1000,mode='channels'){
+    await io.send(frame(command,address,count,mode));
     await receiveAck(io,timeout);
     return reply?io.take(reply,timeout):new Uint8Array();
   }
-  async function readBlock(io,address,count){
-    const raw=await query(io,'R',address,count,count+2,1800);
+  async function readBlock(io,address,count,mode='channels'){
+    const raw=await query(io,'R',address,count,count+2,1800,mode);
     const payload=raw.subarray(0,count);
-    if(crc16(payload)!==(raw[count]<<8|raw[count+1]))throw Error('Read checksum mismatch; no channels imported.');
+    if(crc16(payload)!==(raw[count]<<8|raw[count+1]))throw Error('Read checksum mismatch; no data saved.');
     return payload;
   }
   function versionOf(reply){
@@ -62,13 +65,16 @@
     if(reply[0]!==9||reply[1]>4)throw Error('Unsupported WaveX firmware '+reply[0]+'.'+reply[1]+'. This preview supports 9.0–9.4.');
     return reply[0]+'.'+reply[1];
   }
-  async function readRadio(io,progress=()=>{}){
+  async function readRadio(io,progress=()=>{},options={}){
+    const mode=options.mode||'channels';
+    if(!['channels','backup','identify'].includes(mode))throw Error('Unsupported operation.');
+    const check=()=>{if(options.signal?.aborted)throw Error('Operation cancelled.');};
     let greeted=false, result, failure;
     try{
-      progress('Looking for WaveX radio…');
+      check();progress('Looking for WaveX radio…');
       let hello;
       for(let attempt=1;attempt<=12;attempt++){
-        await io.quiet(300,3000);
+        check();await io.quiet(300,3000);
         await io.send(new Uint8Array(2048).fill(255));
         await io.send(frame('H'));
         try{
@@ -78,25 +84,48 @@
       }
       if(!hello)throw Error('No complete WaveX greeting. Check cable and radio home screen.');
       await io.quiet(300,3000);
-      const version=versionOf(await query(io,'V',0,0,7,1500));
-      progress('WaveX '+version+' detected; reading channel header…');
-      const head=await readBlock(io,CHAN,16), count=backup.countSlots(head);
-      const table=new Uint8Array(16+count*28);table.set(head);
-      for(let at=16;at<table.length;at+=256){
-        const size=Math.min(256,table.length-at);
-        table.set(await readBlock(io,CHAN+at,size),at);
-        progress('Reading channel table: '+Math.round(100*(at+size)/table.length)+'%');
+      const reply=await query(io,'V',0,0,7,1500);
+      const version=versionOf(reply);
+      const chipId=Array.from(hello.slice(0,3),b=>b.toString(16).padStart(2,'0')).join('').toUpperCase();
+      const capacity=hello[2]>=16&&hello[2]<=24?2**hello[2]:null;
+      const info={firmwareVersion:version,chipId,memoryBytes:capacity};
+      options.onInfo?.(info);
+      check();
+      if(mode==='identify'){result=info;}
+      else if(mode==='backup'){
+        if(capacity!==BACKUP_SIZE)throw Error('Full backup requires a reported 2 MiB memory chip; detected '+(capacity??'unknown')+' bytes. Use the official WaveX backup tool for other sizes.');
+        const bytes=new Uint8Array(BACKUP_SIZE);
+        progress('Backing up memory: 0%');options.onProgress?.(0,BACKUP_SIZE);
+        for(let at=0;at<BACKUP_SIZE;at+=256){
+          check();bytes.set(await readBlock(io,at,256,'backup'),at);
+          const done=at+256;
+          if(done%16384===0||done===BACKUP_SIZE){
+            options.onProgress?.(done,BACKUP_SIZE);
+            progress('Backing up memory: '+Math.floor(100*done/BACKUP_SIZE)+'%');
+          }
+        }
+        check();result={bytes,info};
+      }else{
+        progress('WaveX '+version+' detected; reading channel header…');
+        const head=await readBlock(io,CHAN,16), count=backup.countSlots(head);
+        const table=new Uint8Array(16+count*28);table.set(head);
+        for(let at=16;at<table.length;at+=256){
+          check();const size=Math.min(256,table.length-at);
+          table.set(await readBlock(io,CHAN+at,size),at);
+          progress('Reading channel table: '+Math.round(100*(at+size)/table.length)+'%');
+        }
+        progress('Reading zone names…');
+        const zone=await readBlock(io,ZONE,184);
+        if(!equals(head,await readBlock(io,CHAN,16)))throw Error('Channel header changed during transfer; retry.');
+        const decoded=backup.decodeTables(table,zone);
+        result={...decoded,profile:'WaveX UV-32 live read',firmwareVersion:version};
       }
-      progress('Reading zone names…');
-      const zone=await readBlock(io,ZONE,184);
-      if(!equals(head,await readBlock(io,CHAN,16)))throw Error('Channel header changed during transfer; retry.');
-      const decoded=backup.decodeTables(table,zone);
-      result={...decoded,profile:'WaveX UV-32 live read',firmwareVersion:version};
+      check();
     }catch(err){failure=err;}
     finally{
       if(greeted){
         try{await io.quiet(300,3000);await query(io,'Q',0,0,0,800);}
-        catch(err){if(!failure)failure=Error('Read completed but radio did not acknowledge link exit. No workspace replaced; disconnect and return to home screen.');}
+        catch(err){if(!failure)failure=Error('Read completed but radio did not acknowledge link exit. No data saved; disconnect and return to home screen.');}
       }
     }
     if(failure)throw failure;
@@ -154,12 +183,12 @@
       }
     };
   }
-  async function readPort(port,progress){
+  async function readPort(port,progress,options){
     let io,result,failure,opened=false;
     try{
       await port.open({baudRate:115200,dataBits:8,stopBits:1,parity:'none',flowControl:'none'});
       opened=true;
-      io=webTransport(port);result=await readRadio(io,progress);
+      io=webTransport(port);result=await readRadio(io,progress,options);
     }catch(err){failure=err;}
     finally{
       if(io)try{await io.close();}catch(err){failure??=err;}

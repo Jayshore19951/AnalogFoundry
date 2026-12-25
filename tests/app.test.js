@@ -17,8 +17,8 @@ function workspace(serialApi, serialDriver){
     Option:Element,localStorage:{getItem:k=>saved.get(k),setItem:(k,v)=>saved.set(k,v)},
     confirm:msg=>{confirmations.push(msg);return approve;},
     Blob:class {constructor(parts){this.parts=parts;}},
-    URL:{createObjectURL:blob=>{downloads.push(blob.parts.join(''));return 'blob:local';},revokeObjectURL(){}},setTimeout(){},
-    ArrayBuffer,Uint8Array,DataView,navigator:{serial:serialApi},WaveXSerial:serialDriver
+    URL:{createObjectURL:blob=>{downloads.push(typeof blob.parts[0]==='string'?blob.parts.join(''):blob.parts[0]);return 'blob:local';},revokeObjectURL(){}},setTimeout(){},
+    ArrayBuffer,Uint8Array,DataView,AbortController,crypto:require('node:crypto').webcrypto,navigator:{serial:serialApi},WaveXSerial:serialDriver
   });
   for(const p of ['wavex-backup.js','channel-csv.js','app.js'])vm.runInContext(readFileSync('src/'+p,'utf8'),context);
   return {get,saved,downloads,confirmations,setApprove:v=>{approve=v;},async import(type,contents){
@@ -62,4 +62,26 @@ test('CPS USB success, declined replacement, failure and unsupported browser',as
   failed=true;await ui.get('readRadio').onclick();
   assert.match(ui.get('radioStatus').textContent,/checksum mismatch/);
   assert.equal(ui.saved.values().next().value,snapshot);assert.equal(requests,3);
+});
+
+test('CPS checks connection, downloads exact backup bytes and SHA, and preserves workspace',async()=>{
+  const image=new Uint8Array(0x200000).fill(42), info={firmwareVersion:'9.4',chipId:'EF4015',memoryBytes:0x200000};
+  let fail=false, requests=0;
+  const ui=workspace({async requestPort(){requests++;return {};}},{async readPort(p,progress,opts){
+    opts.onInfo(info);
+    if(opts.mode==='identify')return info;
+    assert.equal(opts.mode,'backup');opts.onProgress(image.length,image.length);
+    if(fail)throw Error('checksum mismatch');
+    return {bytes:image,info};
+  }});
+  await ui.get('identifyRadio').onclick();assert.match(ui.get('radioInfo').textContent,/EF4015/);
+  assert.match(ui.get('radioStatus').textContent,/Connection successful/);
+  ui.setApprove(false);await ui.get('backupRadio').onclick();assert.equal(requests,1);
+  ui.setApprove(true);await ui.get('backupRadio').onclick();
+  assert.equal(ui.downloads.length,1);assert.equal(ui.downloads[0],image);
+  assert.match(ui.get('backupHash').textContent,new RegExp(require('node:crypto').createHash('sha256').update(image).digest('hex')));
+  assert.equal(ui.saved.size,0);
+  fail=true;await ui.get('backupRadio').onclick();assert.equal(ui.downloads.length,1);
+  assert.match(ui.get('radioStatus').textContent,/checksum mismatch/);
+  assert.equal(ui.get('backupRadio').disabled,false);
 });
