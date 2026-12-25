@@ -1,6 +1,6 @@
 # AnalogFoundry CPS
 
-Version 0.1.0 — offline analog channel workspace, with a UV-32-oriented workflow.
+Version 0.3.0 development preview — offline WaveX UV-32 backup import and analog channel workspace.
 
 ## Run
 
@@ -8,6 +8,7 @@ Open `index.html` in a modern browser. No installation, server, account, or inte
 
 ## Features
 
+- Import full 2 MiB WaveX UV-32 memory backups locally; decode channel slots, zone names, frequency offsets, tones, modes, power and scan skip.
 - Add, edit, duplicate, delete and search channels.
 - Assign workspace zones and filter by zone.
 - RX/TX frequencies, receive-only designation, FM/NFM/AM, power and scan skip.
@@ -16,14 +17,21 @@ Open `index.html` in a modern browser. No installation, server, account, or inte
 - Save/load native JSON projects and import/export common CHIRP CSV fields.
 - Offline local browser persistence where supported.
 
+## Import a WaveX backup
+
+Open the app and choose **Import WaveX backup (.bin)**. Select a full WaveX CPS memory backup, review the decoded channels and zones, then save JSON or export CHIRP CSV. Nothing is sent to the radio or a server. Keep your original backup separate. See [WaveX backup format, CSV limitations, privacy and licensing](docs/WAVEX-BACKUP.md).
+
 ## Scope and limitations
 
-This is a **codeplug workspace**, not a verified UV-32 programmer. It does not connect to a radio, read or write its memory, flash firmware, or configure the radio's actual zone tables. Workspace zones are preserved in native JSON, not in CHIRP CSV. CSV export uses sequential locations starting at 0; other CHIRP fields not represented in the editor are not preserved. Check the receiving application's requirements and verify all imported/exported values before use. AM and other settings may not be supported by a particular radio. Frequency validation is generic, not a hardware or regulatory authorization check. Transmit only where authorized.
+This is a **codeplug workspace**, not a verified UV-32 programmer. It does not connect to a radio, read or write its memory, flash firmware, or configure the radio's actual zone tables. Workspace zones are preserved in native JSON, not in CHIRP CSV. CSV export preserves imported channel locations; zone membership and inherited radio settings are not native CSV fields. Nominal power identifiers are not measured transmitter power. Other CHIRP fields not represented in the editor are not preserved. Check the receiving application's requirements and verify all imported/exported values before use. AM and other settings may not be supported by a particular radio. Frequency validation is generic, not a hardware or regulatory authorization check. Transmit only where authorized.
 
 ## Project structure
 
 - `index.html`: interface
-- `src/app.js`: channel editor, persistence and CSV conversion
+- `src/app.js`: channel editor and persistence
+- `src/wavex-backup.js`: offline binary decoder
+- `src/channel-csv.js`: CHIRP CSV import/export
+- `tests/`: synthetic decoder, CSV and mocked CPS regression tests
 - `src/style.css`: styling
 - `examples/`: sample workspace and CSV
 - `docs/ROADMAP.md`: hardware integration milestones
@@ -35,4 +43,4 @@ Upload the contents of this directory to a static web host or a public repositor
 
 ## Development
 
-The application is plain HTML, CSS and JavaScript. Run `node --check src/app.js` to check syntax. Browser testing and real-device compatibility testing remain necessary before describing a release as production-ready or a UV-32 programmer.
+The application is plain HTML, CSS and JavaScript. Run `node --test tests/*.test.js` with Node.js 20+ for automated regression tests. Browser testing and real-device compatibility testing remain necessary before describing a release as production-ready or a UV-32 programmer.
