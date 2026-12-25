@@ -10,4 +10,6 @@
 
 0.3.0 adds offline parsing of WaveX full-memory backups and CSV export. See [WaveX backup import](WAVEX-BACKUP.md).
 
-0.4.0 adds an experimental direct USB adapter for stored channel and zone tables only. See [USB read instructions](WAVEX-USB.md). Automated simulator and mocked browser integration tests are available; real-device validation is still outstanding. No write, erase, restore, transmit or firmware commands are implemented. Any future write support requires a separate, validated milestone.
+0.4.0 adds an experimental direct USB adapter for stored channel and zone tables only. See [USB read instructions](WAVEX-USB.md). Automated simulator and mocked browser integration tests are available; the owner reported successful live channel/zone reading and CSV export after updating WaveX (exact firmware version not supplied). No write, erase, restore, transmit or firmware commands are implemented. Any future write support requires a separate, validated milestone.
+
+0.5.0 adds a separate read-only 2 MiB external-memory backup action, firmware and flash identity, progress/cancellation, SHA-256 fingerprint and contextual connection diagnostics. Other memory sizes and firmware versions remain gated. Physical backup testing is pending; no restore or write commands exist.

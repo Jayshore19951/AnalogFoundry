@@ -105,27 +105,68 @@ $('export').onclick=()=>{
   }catch(e){status('Export failed: '+e.message);}
 };
 const serialApi=typeof navigator!=='undefined'?navigator.serial:null;
+const radioButtons=['readRadio','identifyRadio','backupRadio'];
+let transfer=null;
+const report=message=>{$('radioStatus').textContent=message;};
+const showInfo=info=>{
+  $('radioInfo').textContent='WaveX '+info.firmwareVersion+' · flash JEDEC '+info.chipId+' · '+(info.memoryBytes?info.memoryBytes/1048576+' MiB memory':'unknown memory capacity');
+};
+function diagnose(err){
+  const msg=err?.message||String(err);
+  if(err?.name==='NotFoundError')return 'No cable selected. Select the USB programming cable and retry.';
+  if(err?.name==='SecurityError')return 'Serial permission was denied. Use Chrome or Edge on localhost and allow the cable.';
+  if(/Unsupported WaveX firmware/i.test(msg))return msg+' Update using the official WaveX tool, then retry.';
+  if(/open|busy|access denied/i.test(msg))return msg+' Close CHIRP, WaveX CPS and other serial tools.';
+  if(/greeting|timed out|response|disconnected|refused|checksum/i.test(msg))return msg+' Check the cable, radio home screen, and firmware; retry.';
+  return msg;
+}
 if(!serialApi||typeof serialApi.requestPort!=='function'){
-  $('readRadio').disabled=true;
-  $('radioStatus').textContent='USB reading is unavailable in this browser. Use desktop Chrome or Edge on localhost or HTTPS. Offline imports still work.';
+  for(const id of radioButtons)$(id).disabled=true;
+  report('USB reading is unavailable in this browser. Use desktop Chrome or Edge on localhost or HTTPS. Offline imports still work.');
 }else{
-  $('readRadio').onclick=async()=>{
-    $('readRadio').disabled=true;
-    const report=message=>{$('radioStatus').textContent=message;};
+  async function runRadio(mode){
+    if(transfer)return;
+    if(mode==='backup'&&!confirm('Read the entire 2 MiB radio memory to a private local binary file? It may contain personal settings and channel data. Keep the cable connected until finished. No radio writes.'))return;
+    transfer=new AbortController();
+    for(const id of radioButtons)$(id).disabled=true;
+    $('cancelRadio').disabled=false;
+    $('radioProgress').hidden=mode!=='backup';$('radioProgress').value=0;
+    $('backupHash').textContent='';$('radioInfo').textContent='Identifying radio…';
     try{
+      if(mode==='backup'&&(!globalThis.crypto?.subtle))throw Error('Secure browser hashing is unavailable. Open the app on localhost or HTTPS.');
       report('Select your UV-32 USB programming cable…');
       const port=await serialApi.requestPort();
-      const next=normalize(await WaveXSerial.readPort(port,report));
-      // The old workspace remains intact until every block and the exit response pass validation.
+      const result=await WaveXSerial.readPort(port,report,{mode,signal:transfer.signal,onInfo:showInfo,onProgress:(done,total)=>{$('radioProgress').max=total;$('radioProgress').value=done;}});
+      if(transfer.signal.aborted)throw Error('Operation cancelled.');
+      if(mode==='identify'){
+        showInfo(result);report('Connection successful. Firmware and memory identified; serial port closed.');return;
+      }
+      if(mode==='backup'){
+        if(!(result.bytes instanceof Uint8Array)||result.bytes.length!==WaveXBackup.SIZE)throw Error('Incomplete backup; nothing downloaded.');
+        report('Verifying backup SHA-256…');
+        const hash=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',result.bytes)),b=>b.toString(16).padStart(2,'0')).join('');
+        if(transfer.signal.aborted)throw Error('Operation cancelled.');
+        const filename='wavex-uv32-memory-'+new Date().toISOString().replace(/[:.]/g,'-')+'.bin';
+        download(filename,result.bytes,'application/octet-stream');
+        $('backupHash').textContent='SHA-256: '+hash;
+        report('2 MiB backup download requested. All blocks passed CRC checks; serial port closed. Verify the saved file and keep it private.');return;
+      }
+      const next=normalize(result);
       if(project.channels.length&&!confirm('Radio read succeeded. Replace the current offline workspace? Save JSON first to keep it.')){
         report('Read complete; existing workspace retained.');return;
       }
       project=next;close();persist();render();
       report('Read '+project.channels.length+' channels from WaveX '+project.firmwareVersion+'. Serial port closed. Save JSON to keep an offline copy.');
     }catch(err){
-      report(err&&err.name==='NotFoundError'?'No cable selected. Existing workspace retained.':'Read failed: '+err.message+' Existing workspace retained.');
-    }finally{$('readRadio').disabled=false;}
-  };
+      report('Read failed: '+diagnose(err)+' Existing workspace retained.');
+    }finally{
+      transfer=null;for(const id of radioButtons)$(id).disabled=false;$('cancelRadio').disabled=true;
+    }
+  }
+  $('readRadio').onclick=()=>runRadio('channels');
+  $('identifyRadio').onclick=()=>runRadio('identify');
+  $('backupRadio').onclick=()=>runRadio('backup');
+  $('cancelRadio').onclick=()=>{if(transfer){transfer.abort();report('Cancelling; waiting for serial cleanup…');}};
 }
 try{const saved=JSON.parse(localStorage.getItem(key)||'null');if(saved)project=normalize(saved);}catch(e){status('Could not restore local workspace; open a saved JSON project.');}
 render();

@@ -1,6 +1,6 @@
 # AnalogFoundry CPS
 
-Version 0.4.0 development preview — read-only USB channel retrieval, offline WaveX UV-32 backup import and analog channel workspace.
+Version 0.5.0 development preview — read-only USB memory backup, connection diagnostics, channel retrieval and offline workspace.
 
 ## Run
 
@@ -8,6 +8,8 @@ Open `index.html` in a modern browser. Offline features need no installation, se
 
 ## Features
 
+- Check connection and identify WaveX firmware and reported flash memory.
+- Download a complete 2 MiB external-memory backup for a matching chip, with progress, cancellation, CRC checks and a SHA-256 fingerprint.
 - Read stored WaveX UV-32 channels and zone names over USB, with per-block checksums and a restricted command/address allowlist.
 - Import full 2 MiB WaveX UV-32 memory backups locally; decode channel slots, zone names, frequency offsets, tones, modes, power and scan skip.
 - Add, edit, duplicate, delete and search channels.
@@ -24,11 +26,11 @@ Open the app and choose **Import WaveX backup (.bin)**. Select a full WaveX CPS 
 
 ## Read from a WaveX UV-32 over USB
 
-Use desktop Chrome or Edge, start the local server above, connect the programming cable and select **Read from radio**. Only WaveX 9.0–9.4 is accepted by this experimental adapter. Keep the original full backup; USB reads here retrieve only the stored channel and zone tables. See [USB read instructions and limitations](docs/WAVEX-USB.md).
+Use desktop Chrome or Edge, start the local server above, connect the programming cable and select **Read from radio**. Only WaveX 9.0–9.4 is accepted by this experimental adapter. **Check connection** reports firmware and flash identity without reading channel records. **Back up memory (.bin)** retrieves the complete external memory of a reported 2 MiB chip in a separate, opt-in operation. Keep your original official backup. See [USB read instructions and limitations](docs/WAVEX-USB.md).
 
 ## Scope and limitations
 
-This is a **codeplug workspace**, not a verified UV-32 programmer. Its experimental serial adapter only reads stored channel and zone tables. It cannot write memory, flash firmware, transmit, or configure the radio's actual zone tables. Workspace zones are preserved in native JSON, not in CHIRP CSV. CSV export preserves imported channel locations; zone membership and inherited radio settings are not native CSV fields. Nominal power identifiers are not measured transmitter power. Other CHIRP fields not represented in the editor are not preserved. Check the receiving application's requirements and verify all imported/exported values before use. AM and other settings may not be supported by a particular radio. Frequency validation is generic, not a hardware or regulatory authorization check. Transmit only where authorized.
+This is a **codeplug workspace**, not a verified UV-32 programmer. Its experimental adapter reads stored channel and zone tables or, with explicit confirmation, 2 MiB external memory. It cannot write memory, flash firmware, transmit, or configure the radio's actual zone tables. Workspace zones are preserved in native JSON, not in CHIRP CSV. CSV export preserves imported channel locations; zone membership and inherited radio settings are not native CSV fields. Nominal power identifiers are not measured transmitter power. Other CHIRP fields not represented in the editor are not preserved. Check the receiving application's requirements and verify all imported/exported values before use. AM and other settings may not be supported by a particular radio. Frequency validation is generic, not a hardware or regulatory authorization check. Transmit only where authorized.
 
 ## Project structure
 
@@ -49,4 +51,4 @@ Upload the contents of this directory to a static web host or a public repositor
 
 ## Development
 
-The application is plain HTML, CSS and JavaScript. Run `node --test tests/*.test.js` with Node.js 20+ for automated regression tests. Browser testing and real-device compatibility testing remain necessary before describing a release as production-ready or a UV-32 programmer.
+The application is plain HTML, CSS and JavaScript. Run `node --test tests/*.test.js` with Node.js 20+ for automated regression tests. The repository owner reported successful 0.4.0 live channel/zone reading and CSV export after a WaveX update (exact version not supplied). 0.5.0 backup, diagnostics and cancellation still require real browser and device testing. Browser testing and real-device compatibility testing remain necessary before describing a release as production-ready or a UV-32 programmer.

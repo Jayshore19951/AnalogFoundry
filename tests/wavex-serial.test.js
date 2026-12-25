@@ -23,12 +23,12 @@ function emulator(memory, options={}){
     const length=raw.readUInt16BE(6);
     assert.equal(raw.length,10+length);
     commands.push({cmd,address,length});
-    if(cmd==='H')return [0x41,0x06,0xef,0x40,0x18,0];
+    if(cmd==='H')return [0x41,0x06,0xef,0x40,options.capacity??0x15,0];
     if(cmd==='V')return [6,9,options.minor??4,4,0,0,0,0];
     if(cmd==='Q')return options.failExit?[]:[6];
     if(cmd!=='R')throw Error('Unexpected prohibited command');
     const count=raw.readUInt16BE(8);
-    assert.ok((address>=CHAN&&address+count<=CHAN+28016)||(address>=ZONE&&address+count<=ZONE+184));
+    assert.ok((options.full&&address>=0&&address+count<=0x200000)||(address>=CHAN&&address+count<=CHAN+28016)||(address>=ZONE&&address+count<=ZONE+184));
     assert.ok(count>=1&&count<=256);
     const payload=memory.subarray(address,address+count), crc=crc16(payload)^(options.badCRC?1:0);
     return [6,...payload,crc>>8,crc&255];
@@ -91,4 +91,39 @@ test('Web Serial adapter opens at correct speed, handles fragmented replies and 
 test('failure to open does not close a port the adapter does not own',async()=>{
   let closed=false;const port={readable:{},open:async()=>{throw Error('Already open');},close:async()=>{closed=true;}};
   await assert.rejects(readPort(port),/Already open/);assert.equal(closed,false);
+});
+
+test('identify returns the reported firmware and flash identity without memory reads',async()=>{
+  const em=emulator(image());
+  const info=await readRadio(em.io,undefined,{mode:'identify'});
+  assert.deepEqual(info,{firmwareVersion:'9.4',chipId:'EF4015',memoryBytes:0x200000});
+  assert.deepEqual(em.commands.map(x=>x.cmd),['H','V','Q']);
+});
+test('full backup reads exactly 2 MiB in bounded chunks; bytes and progress match',async()=>{
+  const b=image();b[0]=123;b[b.length-1]=77;
+  const em=emulator(b,{full:true}), progress=[];
+  const result=await readRadio(em.io,undefined,{mode:'backup',onProgress:(done,total)=>progress.push([done,total])});
+  assert.deepEqual(Buffer.from(result.bytes),b);
+  const reads=em.commands.filter(x=>x.cmd==='R');assert.equal(reads.length,8192);
+  assert.ok(reads.every((x,i)=>x.address===i*256));
+  assert.deepEqual(progress.at(-1),[0x200000,0x200000]);assert.equal(em.commands.at(-1).cmd,'Q');
+  assert.throws(()=>frame('R',0x200000,1,'backup'),/prohibited/);
+  assert.throws(()=>frame('R',0x801000,1,'backup'),/prohibited/);
+  assert.throws(()=>frame('W',0,256,'backup'),/prohibited/);
+});
+test('full backup refuses unknown or larger chips without requesting any memory',async()=>{
+  for(const capacity of [0,0x18]){
+    const em=emulator(image(),{capacity,full:true});
+    await assert.rejects(readRadio(em.io,undefined,{mode:'backup'}),/requires a reported 2 MiB/);
+    assert.deepEqual(em.commands.map(x=>x.cmd),['H','V','Q']);
+  }
+});
+test('cancelled or corrupted full backup fails closed and exits',async()=>{
+  const controller=new AbortController();
+  const em=emulator(image(),{full:true});
+  await assert.rejects(readRadio(em.io,undefined,{mode:'backup',signal:controller.signal,onProgress:done=>{if(done>=16384)controller.abort();}}),/cancelled/);
+  assert.equal(em.commands.filter(x=>x.cmd==='R').length,64);assert.equal(em.commands.at(-1).cmd,'Q');
+  const corrupt=emulator(image(),{full:true,badCRC:true});
+  await assert.rejects(readRadio(corrupt.io,undefined,{mode:'backup'}),/checksum mismatch/);
+  assert.deepEqual(corrupt.commands.map(x=>x.cmd),['H','V','R','Q']);
 });
