@@ -8,4 +8,4 @@
 6. Add write confirmation, backup, read-back verification and recovery documentation.
 7. Add a desktop wrapper if native serial access is required; validate macOS ARM64 and other platforms separately.
 
-No hardware adapter or firmware image is included in v0.1.0.
+0.3.0 adds offline parsing of WaveX full-memory backups and CSV export. See [WaveX backup import](WAVEX-BACKUP.md). There is no direct hardware adapter, write logic or firmware image in this branch. The experimental live identity probe is developed separately; live reading and writing are future work.
